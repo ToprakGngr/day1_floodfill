@@ -1,4 +1,6 @@
 #include <cassert>
+#include <chrono>
+#include <climits>
 #include <cstdint>
 #include <iostream>
 #include <vector>
@@ -111,11 +113,91 @@ void test_50x50() {
         assert(tile == Surface::FIRE);
     }
     print_grid(grid, w, h);
+}
+void test_extreme_bounds() {
+    std::vector<Surface> empty_grid;
+    assert(ignite(empty_grid, 0, 0, 0, 0) == 0);
+    assert(ignite(empty_grid, 0, 0, 0, 5) == 0);
 
+    int w = 5, h = 4;
+    std::vector<Surface> grid(w * h, Surface::OIL);
+    assert(ignite(grid, -1, 0, w, h) == 0);
+    assert(ignite(grid, 0, -1, w, h) == 0);
+    assert(ignite(grid, w, 0, w, h) == 0);
+    assert(ignite(grid, 0, h, w, h) == 0);
+    assert(ignite(grid, INT_MAX, INT_MIN, w, h) == 0);
+    std::cout << "[PASS] extreme_bounds\n";
 }
 
+void test_thin_strips() {
+    // Visual sanity check on a small 8x1 strip
+    std::vector<Surface> small_row(8, Surface::OIL);
+    std::cout << "Thin strip (8x1) before:\n";
+    print_grid(small_row, 8, 1);
+    assert(ignite(small_row, 7, 0, 8, 1) == 8);
+    std::cout << "Thin strip (8x1) after:\n";
+    print_grid(small_row, 8, 1);
+
+    // Big strips (no print)
+    std::vector<Surface> row(1000, Surface::OIL);
+    assert(ignite(row, 999, 0, 1000, 1) == 1000);
+
+    std::vector<Surface> col(1000, Surface::OIL);
+    assert(ignite(col, 0, 999, 1, 1000) == 1000);
+    std::cout << "[PASS] thin_strips\n";
+}
+
+void test_checkerboard_no_diagonal_leak() {
+    // Small 6x6 checkerboard so you can visually verify F, S, O, W
+    int sw = 6, sh = 6;
+    std::vector<Surface> small(sw * sh, Surface::EMPTY);
+    for (int y = 0; y < sh; ++y) {
+        for (int x = 0; x < sw; ++x) {
+            small[to_index(sw, sh, x, y)] = ((x + y) % 2 == 0) ? Surface::OIL : Surface::WATER;
+        }
+    }
+    std::cout << "Checkerboard (6x6) before:\n";
+    print_grid(small, sw, sh);
+    assert(ignite(small, 0, 0, sw, sh) == 1);
+    std::cout << "Checkerboard (6x6) after:\n";
+    print_grid(small, sw, sh);
+
+    // Full 100x100 stress check (no print)
+    int w = 100, h = 100;
+    std::vector<Surface> grid(w * h, Surface::EMPTY);
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            grid[to_index(w, h, x, y)] = ((x + y) % 2 == 0) ? Surface::OIL : Surface::WATER;
+        }
+    }
+    assert(ignite(grid, 0, 0, w, h) == 1);
+    assert(grid[to_index(w, h, 0, 0)] == Surface::FIRE);
+    assert(grid[to_index(w, h, 1, 0)] == Surface::STEAM);
+    assert(grid[to_index(w, h, 0, 1)] == Surface::STEAM);
+    assert(grid[to_index(w, h, 1, 1)] == Surface::OIL);
+    assert(grid[to_index(w, h, 2, 1)] == Surface::WATER);
+    std::cout << "[PASS] checkerboard\n";
+}
+
+void test_one_million_tiles_perf() {
+    int w = 1000, h = 1000;
+    std::vector<Surface> grid(w * h, Surface::OIL);
+
+    auto start = std::chrono::steady_clock::now();
+    int ignited = ignite(grid, 500, 500, w, h);
+    auto end = std::chrono::steady_clock::now();
+
+    assert(ignited == 1'000'000);
+    auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
+    std::cout << "[PASS] 1M tile flood-fill took: " << ms << " ms\n";
+}
 int main(){
     test_single_tile();
     test_50x50();
+    test_extreme_bounds();
+    test_thin_strips();
+    test_checkerboard_no_diagonal_leak();
+    test_one_million_tiles_perf();
+
     return 0;
 }
